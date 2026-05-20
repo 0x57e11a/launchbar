@@ -1,85 +1,148 @@
-﻿using Dalamud.Game.Command;
 using Dalamud.IoC;
 using Dalamud.Plugin;
-using System.IO;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
-using SamplePlugin.Windows;
+using System;
+using System.Collections.Generic;
+using System.Collections.Concurrent;
 
 namespace SamplePlugin;
 
-public sealed class Plugin : IDalamudPlugin
-{
-    [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
-    [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
-    [PluginService] internal static ICommandManager CommandManager { get; private set; } = null!;
-    [PluginService] internal static IClientState ClientState { get; private set; } = null!;
-    [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
-    [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+public sealed class Plugin : IDalamudPlugin {
+	[PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
+	[PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
+	[PluginService] internal static IClientState ClientState { get; private set; } = null!;
+	[PluginService] internal static IDataManager DataManager { get; private set; } = null!;
+	[PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
-    private const string CommandName = "/pmycommand";
+	private readonly WindowSystem windows = new("SamplePlugin");
+	private readonly MainWindow main;
 
-    public Configuration Configuration { get; init; }
+	internal readonly Configuration config;
+	internal readonly Executor executor = new();
 
-    public readonly WindowSystem WindowSystem = new("SamplePlugin");
-    private ConfigWindow ConfigWindow { get; init; }
-    private MainWindow MainWindow { get; init; }
+	internal Launchpad? lp = null;
+	internal bool shifted = false;
 
-    public Plugin()
-    {
-        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+	private readonly ConcurrentDictionary<int, byte> held = [];
+	private readonly ConcurrentQueue<Configuration.Mapping> instant_queued = [];
+	private (bool permit_shift, Action<bool> render, Func<bool, Launchpad.Key, byte, bool> pressed)? intercept = null;
+	private bool queued_redraw = true;
 
-        // You might normally want to embed resources and load them from the manifest stream
-        var goatImagePath = Path.Combine(PluginInterface.AssemblyLocation.Directory?.FullName!, "goat.png");
+	public Plugin() {
+		this.config = Plugin.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
 
-        ConfigWindow = new ConfigWindow(this);
-        MainWindow = new MainWindow(this, goatImagePath);
+		this.main = new(this);
+		this.windows.AddWindow(this.main);
 
-        WindowSystem.AddWindow(ConfigWindow);
-        WindowSystem.AddWindow(MainWindow);
+		Plugin.PluginInterface.UiBuilder.Draw += this.draw;
+		Plugin.PluginInterface.UiBuilder.OpenMainUi += this.main.Toggle;
+	}
 
-        CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
-        {
-            HelpMessage = "A useful message to display in /xlhelp"
-        });
+	internal void createLaunchpad(int input, int output) {
+		if (input == -1 || output == -1) return;
 
-        // Tell the UI system that we want our windows to be drawn through the window system
-        PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
+		try {
+			this.lp?.Dispose();
+			this.lp = new Launchpad(input, output);
+			this.lp.OnChange += this.change;
+		} catch (Exception e) {
+			Plugin.Log.Error($"failed to create launchpad {e}");
+		}
+	}
 
-        // This adds a button to the plugin installer entry of this plugin which allows
-        // toggling the display status of the configuration ui
-        PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
+	internal void intercept_press(bool permit_shift, Action<bool> render, Func<bool, Launchpad.Key, byte, bool> pressed) {
+		this.intercept = (permit_shift, render, pressed);
+		this.queued_redraw = true;
+	}
 
-        // Adds another button doing the same but for the main ui of the plugin
-        PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
+	internal void update() {
+		if (this.lp == null) return;
 
-        // Add a simple message to the log with level set to information
-        // Use /xllog to open the log window in-game
-        // Example Output: 00:57:54.959 | INF | [SamplePlugin] ===A cool log message from Sample Plugin===
-        Log.Information($"===A cool log message from {PluginInterface.Manifest.Name}===");
-    }
+		if (this.intercept.HasValue) {
+			this.intercept.Value.render.Invoke(this.shifted);
+			if (this.intercept.Value.permit_shift) this.lp.Set(new(this.config.shift), this.shifted ? (byte)3 : this.config.paletteShift);
+			return;
+		}
 
-    public void Dispose()
-    {
-        // Unregister all actions to not leak anything during disposal of plugin
-        PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
-        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
-        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
-        
-        WindowSystem.RemoveAllWindows();
+		this.lp.Set(new(this.config.shift), this.shifted ? (byte)3 : this.config.paletteShift);
 
-        ConfigWindow.Dispose();
-        MainWindow.Dispose();
+		while (this.instant_queued.TryDequeue(out var mapping)) this.executor.execute(mapping);
 
-        CommandManager.RemoveHandler(CommandName);
-    }
+		foreach (var entry in this.shifted ? this.config.shifted : this.config.normal) {
+			var status = this.executor.status(entry.Value);
+			var modifier = this.executor.modifier(entry.Value);
+			var held = this.held.ContainsKey(entry.Key);
+			if (status >= Executor.Status.HotbarOutOfRange && status < Executor.Status.Macro && this.executor.retriggerable(entry.Value) && held) this.executor.execute(entry.Value);
+			var color = status switch {
+				Executor.Status.Empty => this.config.paletteHotbarEmpty,
+				Executor.Status.HotbarUnusable => this.config.paletteHotbarUnusable,
+				Executor.Status.HotbarCooldown => this.config.paletteHotbarCooldown,
+				Executor.Status.HotbarOutOfRange => this.config.paletteHotbarOutOfRange,
+				Executor.Status.HotbarCastable => this.config.paletteHotbarCastable,
+				Executor.Status.Macro => this.config.paletteMacro,
+				Executor.Status.Command => this.config.paletteCommand,
+				_ => (byte)127,
+			};
+			if (this.config.flashCombo && modifier == Executor.Modifier.Combo && DateTime.Now.Millisecond % 500 >= 250) color = this.config.paletteCombo;
+			if (held) color = 3;
+			this.lp.Set(
+				new(entry.Key),
+				color,
+				Launchpad.Animation.Solid
+				// modifier switch {
+				// 	Executor.Modifier.None => Launchpad.Animation.Solid,
+				// 	Executor.Modifier.Combo => this.config.flashCombo ? Launchpad.Animation.Pulsing : Launchpad.Animation.Solid,
+				// 	_ => Launchpad.Animation.Solid,
+				// }
+			);
+		}
+	}
 
-    private void OnCommand(string command, string args)
-    {
-        // In response to the slash command, toggle the display status of our main ui
-        MainWindow.Toggle();
-    }
-    
-    public void ToggleConfigUi() => ConfigWindow.Toggle();
-    public void ToggleMainUi() => MainWindow.Toggle();
+	private void change(Launchpad.Key key, byte color) {
+		if (this.intercept.HasValue) {
+			if (this.intercept.Value.permit_shift && key.index == this.config.shift) {
+				if (this.shifted != (color > 0)) {
+					this.shifted = color > 0;
+					this.queued_redraw = true;
+				}
+			} else if (this.intercept.Value.pressed.Invoke(this.shifted, key, color)) {
+				this.intercept = null;
+				this.queued_redraw = true;
+			}
+			return;
+		}
+
+		if (key.index == this.config.shift) {
+			if (this.shifted != (color > 0)) {
+				this.shifted = color > 0;
+				this.queued_redraw = true;
+			}
+			return;
+		}
+
+		var layer = this.shifted ? this.config.shifted : this.config.normal;
+
+		if (layer.TryGetValue(key.index, out var mapping)) {
+			if (color > 0) {
+				if (this.held.TryAdd(key.index, 0) && !this.executor.retriggerable(mapping)) this.instant_queued.Enqueue(mapping);
+			} else this.held.Remove(key.index, out _);
+		}
+	}
+	
+	private void draw() {
+		this.windows.Draw();
+		if (this.queued_redraw) {
+			this.queued_redraw = false;
+			this.lp!.Clear();
+			this.update();
+		} else if (!this.intercept.HasValue) this.update();
+	}
+
+	public void Dispose() {
+		Plugin.PluginInterface.UiBuilder.Draw -= this.windows.Draw;
+		Plugin.PluginInterface.UiBuilder.OpenConfigUi -= this.main.Toggle;
+		this.windows.RemoveAllWindows();
+		this.lp?.Dispose();
+	}
 }

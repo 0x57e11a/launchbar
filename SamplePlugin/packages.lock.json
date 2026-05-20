@@ -1,18 +1,18 @@
 {
   "version": 1,
   "dependencies": {
-    "net9.0-windows7.0": {
-      "DalamudPackager": {
+    "net10.0": {
+      "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",
-        "requested": "[13.1.0, )",
-        "resolved": "13.1.0",
-        "contentHash": "XdoNhJGyFby5M/sdcRhnc5xTop9PHy+H50PTWpzLhJugjB19EDBiHD/AsiDF66RETM+0qKUdJBZrNuebn7qswQ=="
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "6NWiBH6DeGxNYpUJre0GYiG11edDpEsIXIcqX8yI19zOar8ROWEGKt8fLvIat+BkieaLWAXL0G8fnn/Xbv3kXA=="
       },
-      "DotNet.ReproducibleBuilds": {
+      "Microsoft.NET.ILLink.Tasks": {
         "type": "Direct",
-        "requested": "[1.2.25, )",
-        "resolved": "1.2.25",
-        "contentHash": "xCXiw7BCxHJ8pF6wPepRUddlh2dlQlbr81gXA72hdk4FLHkKXas7EH/n+fk5UCA/YfMqG1Z6XaPiUjDbUNBUzg=="
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "k9ZLa+wZVSH+bFV86TpZMN0cdlrjdKogPLgNbGdTAXQG7JyRQZ/EYhmo5xHcUS9+k7iWpCe+6SDLq8x6L7X/pg=="
       }
     }
   }
