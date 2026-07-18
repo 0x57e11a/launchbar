@@ -1,13 +1,13 @@
-using Dalamud.Configuration;
 using System;
 using System.Collections.Generic;
+using Dalamud.Configuration;
 
-namespace SamplePlugin;
+namespace LaunchBar;
 
 [Serializable]
-public class Configuration : IPluginConfiguration {
+public class Configuration: IPluginConfiguration {
 	[Serializable]
-	public enum Section : int {
+	public enum Section: int {
 		Hotbar1 = 0,
 		Hotbar2 = 1,
 		Hotbar3 = 2,
@@ -34,9 +34,10 @@ public class Configuration : IPluginConfiguration {
 
 	public int Version { get; set; } = 1;
 
-	public bool autoconnect = false;
 	public string? inputName = null;
 	public string? outputName = null;
+	public bool autoconnect = false;
+	public int transform = 0;
 
 	public byte paletteShift = 45; // blue
 	public byte paletteHotbarEmpty = 1; // grey
@@ -50,10 +51,10 @@ public class Configuration : IPluginConfiguration {
 	public bool flashCombo = true;
 	public byte paletteCombo = 33; // teal
 
-	public int shift = new Launchpad.Key(0, 1).index; // shift
+	public byte shift = new Launchpad.Key(0, 1).raw; // shift
 
-	public readonly Dictionary<int, Mapping> normal = [];
-	public readonly Dictionary<int, Mapping> shifted = [];
+	public readonly Dictionary<byte, Mapping> normal = [];
+	public readonly Dictionary<byte, Mapping> shifted = [];
 
 	// The below exists just to make saving less cumbersome
 	public void Save() {

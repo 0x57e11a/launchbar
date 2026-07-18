@@ -6,7 +6,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 using NAudio.Midi;
 
-namespace SamplePlugin;
+namespace LaunchBar;
 
 public sealed partial class MainWindow: Window {
 	[GeneratedRegex("(%d+)", RegexOptions.IgnoreCase, "en-US")]
@@ -15,9 +15,9 @@ public sealed partial class MainWindow: Window {
 	private readonly Plugin plugin;
 
 	private readonly List<string> inputs = [];
-	private int selectedInput = -1;
+	private int selected_input = -1;
 	private readonly List<string> outputs = [];
-	private int selectedOutput = -1;
+	private int selected_output = -1;
 
 	private byte lastColor = 0;
 
@@ -28,27 +28,27 @@ public sealed partial class MainWindow: Window {
 	private int slot = 0;
 	private readonly byte[] command = new byte[256];
 
-	public MainWindow(Plugin plugin): base("launchbar") {
+	public MainWindow(Plugin plugin) : base("launchbar") {
 		this.plugin = plugin;
 
 		this.refresh();
 
-		if (plugin.config.inputName != null) this.selectedInput = this.inputs.IndexOf(plugin.config.inputName);
-		if (plugin.config.outputName != null) this.selectedOutput = this.outputs.IndexOf(plugin.config.outputName);
+		if (plugin.config.inputName != null) this.selected_input = this.inputs.IndexOf(plugin.config.inputName);
+		if (plugin.config.outputName != null) this.selected_output = this.outputs.IndexOf(plugin.config.outputName);
 
-		if (plugin.config.autoconnect) this.plugin.createLaunchpad(this.selectedInput, this.selectedOutput);
+		if (plugin.config.autoconnect) this.plugin.createLaunchpad(this.selected_input, this.selected_output);
 	}
 
 	public override void Draw() {
 		if (ImGui.Button("refresh devices")) this.refresh();
 
-		if (ImGui.ListBox("inputs", ref this.selectedInput, this.inputs)) {
-			this.plugin.config.inputName = this.selectedInput != -1 ? this.inputs[this.selectedInput] : null;
+		if (ImGui.ListBox("inputs", ref this.selected_input, this.inputs)) {
+			this.plugin.config.inputName = this.selected_input != -1 ? this.inputs[this.selected_input] : null;
 			this.plugin.config.Save();
 		}
 
-		if (ImGui.ListBox("outputs", ref this.selectedOutput, this.outputs)) {
-			this.plugin.config.outputName = this.selectedOutput != -1 ? this.outputs[this.selectedOutput] : null;
+		if (ImGui.ListBox("outputs", ref this.selected_output, this.outputs)) {
+			this.plugin.config.outputName = this.selected_output != -1 ? this.outputs[this.selected_output] : null;
 			this.plugin.config.Save();
 		}
 
@@ -63,7 +63,7 @@ public sealed partial class MainWindow: Window {
 				Plugin.Log.Info("attempting to connect...");
 
 				try {
-					this.plugin.createLaunchpad(this.selectedInput, this.selectedOutput);
+					this.plugin.createLaunchpad(this.selected_input, this.selected_output);
 				}
 				catch (Exception e) {
 					Plugin.Log.Error($"failed to connect: {e}");
@@ -80,6 +80,16 @@ public sealed partial class MainWindow: Window {
 			this.plugin.lp = null;
 		}
 
+		if (ImGui.Combo("transform", ref this.plugin.config.transform, [
+			"none",
+			"rotate 90 degrees",
+			"hotbar 180 degrees",
+			"hotbar 270 degrees",
+		])) {
+			this.plugin.lp!.transform = (Launchpad.Transform)this.plugin.config.transform;
+			this.plugin.config.Save();
+		}
+
 		ImGui.Separator();
 
 		if (ImGui.CollapsingHeader("display options")) {
@@ -91,7 +101,7 @@ public sealed partial class MainWindow: Window {
 					shifted => {
 						var offset = shifted ? 64 : 0;
 						for (byte i = 0; i < 64; i++)
-							this.plugin.lp!.Set(
+							this.plugin.lp!.set(
 								new(1 + (i % 8), 1 + (i / 8)),
 								(byte)(i + (shifted ? 64 : 0))
 							);
@@ -131,9 +141,9 @@ public sealed partial class MainWindow: Window {
 		if (ImGui.Button($"set shift key (currently {new Launchpad.Key(this.plugin.config.shift)})")) {
 			this.plugin.intercept_press(
 				false,
-				_ => this.plugin.lp!.Clear(this.plugin.config.paletteShift),
+				_ => this.plugin.lp!.clear(this.plugin.config.paletteShift),
 				(_, c, _) => {
-					this.plugin.config.shift = c.index;
+					this.plugin.config.shift = c.raw;
 					this.plugin.config.Save();
 					return true;
 				}
@@ -145,27 +155,27 @@ public sealed partial class MainWindow: Window {
 		if (ImGui.Button($"choose key to edit (currently {this.pos.x},{this.pos.y})")) {
 			this.plugin.intercept_press(
 				true,
-				_ => this.plugin.lp!.Clear(this.plugin.config.paletteHotbarCastable),
+				_ => this.plugin.lp!.clear(this.plugin.config.paletteHotbarCastable),
 				(shifted, c, _) => {
 					this.shifted = shifted;
 					this.pos = c;
-					this.readKey();
+					this.read_key();
 					return true;
 				}
 			);
 		}
 
-		if (this.pos.index == this.plugin.config.shift) {
+		if (this.pos.raw == this.plugin.config.shift) {
 			ImGui.Text("cannot edit the key that is used for shifting");
 			return;
 		}
 
-		if (ImGui.Checkbox("on shift layer?", ref this.shifted)) this.readKey();
-			
+		if (ImGui.Checkbox("on shift layer?", ref this.shifted)) this.read_key();
+
 		if (ImGui.Button("chain next")) {
 			this.plugin.intercept_press(
 				true,
-				_ => this.plugin.lp!.Clear(this.plugin.config.paletteHotbarCastable),
+				_ => this.plugin.lp!.clear(this.plugin.config.paletteHotbarCastable),
 				(shifted, c, _) => {
 					this.shifted = shifted;
 					this.pos = c;
@@ -173,15 +183,15 @@ public sealed partial class MainWindow: Window {
 						var command = Encoding.UTF8.GetString(this.command);
 						MainWindow.number_regex().Replace(command, m => (Convert.ToInt32(m.Groups[1].Value) + 1).ToString());
 					} else this.slot = slot + 1;
-					this.writeKey();
+					this.write_key();
 					return true;
 				}
 			);
 		}
 
 		ImGui.Separator();
-		
-		if (ImGui.Checkbox("key enabled", ref this.enabled)) this.writeKey();
+
+		if (ImGui.Checkbox("key enabled", ref this.enabled)) this.write_key();
 
 		if (this.enabled) {
 			ImGui.Indent(16);
@@ -201,16 +211,16 @@ public sealed partial class MainWindow: Window {
 				"individual macro",
 				"shared macro",
 				"command",
-			])) this.writeKey();
+			])) this.write_key();
 			if (this.section == (int)Configuration.Section.Command) {
-				if (ImGui.InputText("command", this.command)) this.writeKey();
+				if (ImGui.InputText("command", this.command)) this.write_key();
 			} else {
-				if (ImGui.InputInt("action/macro slot", ref this.slot)) this.writeKey();
+				if (ImGui.InputInt("action/macro slot", ref this.slot)) this.write_key();
 			}
 
 			if (ImGui.Button("execute now")) {
 				var layer = this.shifted ? this.plugin.config.shifted : this.plugin.config.normal;
-				if (layer.TryGetValue(this.pos.index, out var mapping)) {
+				if (layer.TryGetValue(this.pos.raw, out var mapping)) {
 					this.plugin.executor.execute(mapping);
 				}
 			}
@@ -219,11 +229,11 @@ public sealed partial class MainWindow: Window {
 		}
 	}
 
-	private void readKey() {
-		if (this.pos.index == this.plugin.config.shift) return;
+	private void read_key() {
+		if (this.pos.raw == this.plugin.config.shift) return;
 
 		var layer = this.shifted ? this.plugin.config.shifted : this.plugin.config.normal;
-		if (layer.TryGetValue(this.pos.index, out var mapping)) {
+		if (layer.TryGetValue(this.pos.raw, out var mapping)) {
 			this.enabled = true;
 			this.section = (int)mapping.section;
 			this.slot = mapping.slot + 1;
@@ -237,19 +247,19 @@ public sealed partial class MainWindow: Window {
 		}
 	}
 
-	private void writeKey() {
-		if (this.pos.index == this.plugin.config.shift) return;
+	private void write_key() {
+		if (this.pos.raw == this.plugin.config.shift) return;
 
 		if (this.section == (int)Configuration.Section.Command) this.slot = 1;
 		else Array.Clear(this.command);
 
 		var layer = this.shifted ? this.plugin.config.shifted : this.plugin.config.normal;
-		if (this.enabled) layer[this.pos.index] = new Configuration.Mapping((Configuration.Section)this.section, this.slot - 1, Encoding.Default.GetString(this.command));
-		else layer.Remove(this.pos.index);
+		if (this.enabled) layer[this.pos.raw] = new Configuration.Mapping((Configuration.Section)this.section, this.slot - 1, Encoding.Default.GetString(this.command));
+		else layer.Remove(this.pos.raw);
 
 		this.plugin.config.Save();
 
-		this.plugin.lp!.Clear();
+		this.plugin.lp!.clear();
 		this.plugin.update();
 	}
 

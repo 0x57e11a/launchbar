@@ -1,0 +1,8 @@
+{
+	"Author": "voidstella",
+	"Name": "LaunchBar",
+	"Punchline": "polished input mappings from a Launchpad to hotbars, macros, and commands",
+	"Description": "the configuration UI has everything you need to set up your launchbars",
+	"ApplicableVersion": "any",
+	"Tags": ["launchpad", "input", "hotbar"]
+}

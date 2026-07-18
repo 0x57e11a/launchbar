@@ -6,7 +6,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Client.UI.Shell;
 using FFXIVClientStructs.Interop;
 
-namespace SamplePlugin;
+namespace LaunchBar;
 
 public sealed unsafe class Executor {
 	public enum Status {
@@ -32,12 +32,12 @@ public sealed unsafe class Executor {
 	public HashSet<Configuration.Mapping> queued = [];
 
 	public void execute(Configuration.Mapping mapping) {
-		if (mapping.section == Configuration.Section.IndividualMacro) this.individualMacro(mapping.slot);
-		else if (mapping.section == Configuration.Section.SharedMacro) this.sharedMacro(mapping.slot);
+		if (mapping.section == Configuration.Section.IndividualMacro) this.macro_individual(mapping.slot);
+		else if (mapping.section == Configuration.Section.SharedMacro) this.macro_shared(mapping.slot);
 		else if (mapping.section == Configuration.Section.Command) this.command(mapping.command);
 		else this.cast(mapping.section, mapping.slot);
 	}
-	
+
 	public Status status(Configuration.Mapping mapping) {
 		if (mapping.slot < 0) return Status.Empty;
 
@@ -80,7 +80,7 @@ public sealed unsafe class Executor {
 			return;
 		}
 		if (index < 0 || index > 11) {
-            Plugin.Log.Error($"out of range hotbar slot: {index}");
+			Plugin.Log.Error($"out of range hotbar slot: {index}");
 			return;
 		}
 
@@ -90,15 +90,15 @@ public sealed unsafe class Executor {
 		this.hotbar->ExecuteSlot(slot);
 	}
 
-	private void individualMacro(int index) {
-		if(index < 0 || index > this.macro->Individual.Length) return;
+	private void macro_individual(int index) {
+		if (index < 0 || index > this.macro->Individual.Length) return;
 		var ptr = this.macro->Individual.GetPointer(index);
 		if (ptr == null) return;
 		this.shell->ExecuteMacro(ptr);
 	}
 
-	private void sharedMacro(int index) {
-		if(index < 0 || index > this.macro->Individual.Length) return;
+	private void macro_shared(int index) {
+		if (index < 0 || index > this.macro->Individual.Length) return;
 		var ptr = this.macro->Shared.GetPointer(index);
 		if (ptr == null) return;
 		this.shell->ExecuteMacro(ptr);

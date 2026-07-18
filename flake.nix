@@ -9,7 +9,7 @@
 	in {
 		devShells = forAllSystems (pkgs: {
 			default = let
-				sdk = pkgs.dotnet-sdk_8;
+				sdk = pkgs.dotnet-sdk_10;
 			in pkgs.mkShell {
 				packages = with pkgs; [
 					sdk
